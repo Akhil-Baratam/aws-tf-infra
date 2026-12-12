@@ -29,7 +29,7 @@ RUN set -e; \
     else echo "No build output found (expected dist/ or build/)"; exit 1; fi; \
     mv "$src" /app/out
 
-FROM nginxinc/nginx-unprivileged:1.27-alpine AS runtime
+FROM nginxinc/nginx-unprivileged:1.31-alpine AS runtime
 COPY --from=platform nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/out /usr/share/nginx/html
 EXPOSE 8080
