@@ -34,7 +34,7 @@ jobs:
     outputs:
       services: ${{ steps.pick.outputs.services }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: dorny/paths-filter@v3
         id: filter
@@ -78,7 +78,7 @@ jobs:
       group: deploy-dev-${{ matrix.service }}
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Pick Dockerfile
         id: df
@@ -130,7 +130,7 @@ jobs:
       group: deploy-prod-${{ matrix.service }}
       cancel-in-progress: false
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - uses: aws-actions/configure-aws-credentials@v4
         with:
