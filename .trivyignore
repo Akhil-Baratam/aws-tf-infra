@@ -1,0 +1,10 @@
+# Accepted Trivy IaC findings. Each one is a deliberate design choice.
+
+# The ALB is internet-facing on purpose: it is the app's front door.
+AVD-AWS-0053
+# The ALB accepts 80/443 from anywhere (narrow allowed_cidrs to restrict).
+AVD-AWS-0107
+# Tasks need outbound internet through NAT for ECR, Secrets Manager and external APIs.
+AVD-AWS-0104
+# ALB access log delivery only supports SSE-S3, not a customer-managed KMS key.
+AVD-AWS-0132

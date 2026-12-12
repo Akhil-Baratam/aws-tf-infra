@@ -1,0 +1,159 @@
+# On merge to main that touches the app: build each changed service once, push it to
+# the dev ECR repo tagged with the commit SHA, roll it out on dev ECS, then (after the
+# "prod" environment's reviewer approves) copy the same image to prod and roll it out.
+# Runs only once AWS is set up (AWS_ENABLED = true).
+name: Deploy app
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "frontend/**"
+      - "backend/**"
+      - "docker/**"
+  workflow_dispatch:
+    inputs:
+      service:
+        description: Service to deploy
+        type: choice
+        options: [both, frontend, backend]
+        default: both
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  PROJECT: ${{ vars.PROJECT || 'platform' }}
+  AWS_REGION: ${{ vars.AWS_REGION }}
+
+jobs:
+  changes:
+    if: vars.AWS_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    outputs:
+      services: ${{ steps.pick.outputs.services }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dorny/paths-filter@v3
+        id: filter
+        if: github.event_name == 'push'
+        with:
+          filters: |
+            frontend:
+              - "frontend/**"
+              - "docker/frontend.Dockerfile*"
+              - "docker/nginx.conf"
+            backend:
+              - "backend/**"
+              - "docker/backend.Dockerfile*"
+
+      - name: Pick services
+        id: pick
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            case "${{ inputs.service }}" in
+              both) list='["frontend","backend"]' ;;
+              *)    list='["${{ inputs.service }}"]' ;;
+            esac
+          else
+            list=$(jq -cn --arg f "${{ steps.filter.outputs.frontend }}" --arg b "${{ steps.filter.outputs.backend }}" \
+              '[if $f=="true" then "frontend" else empty end, if $b=="true" then "backend" else empty end]')
+          fi
+          echo "services=$list" >> "$GITHUB_OUTPUT"
+          echo "Deploying: $list"
+
+  dev:
+    needs: changes
+    if: needs.changes.outputs.services != '[]'
+    name: Dev ${{ matrix.service }}
+    runs-on: ubuntu-latest
+    environment: dev
+    strategy:
+      fail-fast: false
+      matrix:
+        service: ${{ fromJSON(needs.changes.outputs.services) }}
+    concurrency:
+      group: deploy-dev-${{ matrix.service }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Pick Dockerfile
+        id: df
+        run: |
+          ./scripts/resolve-dockerfile.sh "${{ matrix.service }}" >> "$GITHUB_OUTPUT"
+          grep -q 'present=true' "$GITHUB_OUTPUT" || { echo "::error::${{ matrix.service }}/package.json is missing"; exit 1; }
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - uses: aws-actions/amazon-ecr-login@v2
+        id: ecr
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: ${{ matrix.service }}
+          file: ${{ steps.df.outputs.dockerfile }}
+          build-contexts: platform=docker
+          platforms: linux/amd64
+          push: true
+          provenance: false
+          tags: ${{ steps.ecr.outputs.registry }}/${{ env.PROJECT }}-dev/${{ matrix.service }}:${{ github.sha }}
+          cache-from: type=gha,scope=${{ matrix.service }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.service }}
+
+      - name: Deploy to ECS
+        uses: ./.github/actions/ecs-deploy
+        with:
+          environment: dev
+          project: ${{ env.PROJECT }}
+          service: ${{ matrix.service }}
+          image: ${{ steps.ecr.outputs.registry }}/${{ env.PROJECT }}-dev/${{ matrix.service }}:${{ github.sha }}
+
+  prod:
+    needs: [changes, dev]
+    name: Prod ${{ matrix.service }}
+    runs-on: ubuntu-latest
+    environment: prod
+    strategy:
+      fail-fast: false
+      matrix:
+        service: ${{ fromJSON(needs.changes.outputs.services) }}
+    concurrency:
+      group: deploy-prod-${{ matrix.service }}
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - uses: aws-actions/amazon-ecr-login@v2
+        id: ecr
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Promote the dev image to prod (no rebuild)
+        run: |
+          docker buildx imagetools create \
+            --tag "$REGISTRY/$PROJECT-prod/${{ matrix.service }}:${{ github.sha }}" \
+            "$REGISTRY/$PROJECT-dev/${{ matrix.service }}:${{ github.sha }}"
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+
+      - name: Deploy to ECS
+        uses: ./.github/actions/ecs-deploy
+        with:
+          environment: prod
+          project: ${{ env.PROJECT }}
+          service: ${{ matrix.service }}
+          image: ${{ steps.ecr.outputs.registry }}/${{ env.PROJECT }}-prod/${{ matrix.service }}:${{ github.sha }}

@@ -1,0 +1,42 @@
+name: ECS deploy
+description: >-
+  Take the newest task definition revision of a service (which carries Terraform's
+  latest settings), swap in the new image, register it and roll the service, waiting
+  until it is stable. The ECS circuit breaker rolls back if new tasks keep failing.
+
+inputs:
+  environment:
+    required: true
+  project:
+    required: true
+  service:
+    required: true
+  image:
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Fetch current task definition
+      shell: bash
+      run: |
+        aws ecs describe-task-definition \
+          --task-definition "${{ inputs.project }}-${{ inputs.environment }}-${{ inputs.service }}" \
+          --query taskDefinition > "$RUNNER_TEMP/task-definition.json"
+
+    - name: Swap image
+      id: render
+      uses: aws-actions/amazon-ecs-render-task-definition@v1
+      with:
+        task-definition: ${{ runner.temp }}/task-definition.json
+        container-name: ${{ inputs.service }}
+        image: ${{ inputs.image }}
+
+    - name: Register and roll out
+      uses: aws-actions/amazon-ecs-deploy-task-definition@v2
+      with:
+        task-definition: ${{ steps.render.outputs.task-definition }}
+        cluster: ${{ inputs.project }}-${{ inputs.environment }}-cluster
+        service: ${{ inputs.service }}
+        wait-for-service-stability: true
+        wait-for-minutes: 15

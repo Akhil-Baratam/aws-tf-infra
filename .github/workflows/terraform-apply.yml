@@ -1,0 +1,44 @@
+# On merge to main (or by hand): apply dev, then prod after a reviewer approves the
+# "prod" GitHub environment. Runs only once AWS is set up (AWS_ENABLED = true).
+name: Terraform apply
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "terraform/envs/**"
+      - "terraform/platform/**"
+      - "terraform/modules/**"
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Which environment to apply
+        type: choice
+        options: [dev, prod]
+        default: dev
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  TF_VERSION: "1.10.5"
+  TF_IN_AUTOMATION: "true"
+
+jobs:
+  dev:
+    if: vars.AWS_ENABLED == 'true' && (github.event_name == 'push' || inputs.environment == 'dev')
+    uses: ./.github/workflows/_terraform-apply.yml
+    with:
+      environment: dev
+    secrets: inherit
+
+  prod:
+    if: >-
+      vars.AWS_ENABLED == 'true' && !cancelled() && !failure() &&
+      (github.event_name == 'push' || inputs.environment == 'prod')
+    needs: dev
+    uses: ./.github/workflows/_terraform-apply.yml
+    with:
+      environment: prod
+    secrets: inherit
