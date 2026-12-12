@@ -54,7 +54,7 @@ jobs:
       # Accepted findings are listed with reasons in .trivyignore. Once the list is
       # settled, set exit-code to "1" so new HIGH/CRITICAL findings block merges.
       - name: IaC security scan (Trivy)
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: config
           scan-ref: terraform
@@ -140,7 +140,7 @@ jobs:
 
       - name: Image vulnerability scan (Trivy)
         if: steps.df.outputs.present == 'true'
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: ${{ matrix.service }}:ci
           severity: CRITICAL
