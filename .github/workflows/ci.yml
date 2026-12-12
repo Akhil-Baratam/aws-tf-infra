@@ -126,7 +126,7 @@ jobs:
 
       - name: Build
         if: steps.df.outputs.present == 'true'
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: ${{ matrix.service }}
           file: ${{ steps.df.outputs.dockerfile }}
