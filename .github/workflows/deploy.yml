@@ -86,7 +86,7 @@ jobs:
           ./scripts/resolve-dockerfile.sh "${{ matrix.service }}" >> "$GITHUB_OUTPUT"
           grep -q 'present=true' "$GITHUB_OUTPUT" || { echo "::error::${{ matrix.service }}/package.json is missing"; exit 1; }
 
-      - uses: aws-actions/configure-aws-credentials@v4
+      - uses: aws-actions/configure-aws-credentials@v6
         with:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
@@ -132,7 +132,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: aws-actions/configure-aws-credentials@v4
+      - uses: aws-actions/configure-aws-credentials@v6
         with:
           role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
           aws-region: ${{ env.AWS_REGION }}
